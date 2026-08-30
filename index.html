@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ODLETY · Sledovanie cien Ryanair</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root{
+    --bg: #12161c;
+    --panel: #1b212b;
+    --panel-2: #222a36;
+    --line: #2c3542;
+    --amber: #f5a623;
+    --amber-dim: #a97a2c;
+    --green: #3ddc84;
+    --text: #edeff2;
+    --muted: #8a93a3;
+    --radius: 10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    min-height:100vh;
+  }
+  .wrap{
+    max-width:760px;
+    margin:0 auto;
+    padding:28px 18px 80px;
+  }
+  header{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    border-bottom:2px solid var(--line);
+    padding-bottom:16px;
+    margin-bottom:28px;
+    flex-wrap:wrap;
+    gap:8px;
+  }
+  header h1{
+    font-family:'Space Mono',monospace;
+    font-weight:700;
+    letter-spacing:3px;
+    font-size:1.5rem;
+    color:var(--amber);
+    margin:0;
+  }
+  header .sub{
+    color:var(--muted);
+    font-size:0.85rem;
+  }
+  .card{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:20px;
+    margin-bottom:22px;
+  }
+  .card h2{
+    font-size:0.75rem;
+    text-transform:uppercase;
+    letter-spacing:2px;
+    color:var(--muted);
+    margin:0 0 16px;
+  }
+  form{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:12px;
+  }
+  form .full{ grid-column:1 / -1; }
+  label{
+    display:block;
+    font-size:0.75rem;
+    color:var(--muted);
+    margin-bottom:6px;
+  }
+  input{
+    width:100%;
+    background:var(--panel-2);
+    border:1px solid var(--line);
+    border-radius:6px;
+    padding:10px 12px;
+    color:var(--text);
+    font-family:'Space Mono',monospace;
+    font-size:0.95rem;
+  }
+  input:focus{
+    outline:none;
+    border-color:var(--amber-dim);
+  }
+  input::placeholder{ color:#4c5566; font-family:'Inter',sans-serif; }
+  button{
+    cursor:pointer;
+    font-family:'Inter',sans-serif;
+    font-weight:600;
+    border:none;
+    border-radius:6px;
+  }
+  .btn-primary{
+    grid-column:1 / -1;
+    background:var(--amber);
+    color:#1a1206;
+    padding:12px;
+    font-size:0.95rem;
+    margin-top:4px;
+  }
+  .btn-primary:hover{ background:#ffb844; }
+  .btn-primary:disabled{ background:#5a4a2a; color:#8a8478; cursor:not-allowed; }
+
+  .route{
+    display:grid;
+    grid-template-columns:1fr auto auto;
+    align-items:center;
+    gap:14px;
+    padding:14px 16px;
+    border-bottom:1px solid var(--line);
+  }
+  .route:last-child{ border-bottom:none; }
+  .route-codes{
+    font-family:'Space Mono',monospace;
+    font-size:1.1rem;
+    font-weight:700;
+    letter-spacing:1px;
+  }
+  .route-codes .arrow{ color:var(--muted); margin:0 6px; font-weight:400; }
+  .route-meta{
+    font-size:0.75rem;
+    color:var(--muted);
+    margin-top:4px;
+  }
+  .price-block{ text-align:right; }
+  .price{
+    font-family:'Space Mono',monospace;
+    font-size:1.05rem;
+    font-weight:700;
+  }
+  .price.under-target{ color:var(--green); }
+  .price.over-target{ color:var(--text); }
+  .price-target{
+    font-size:0.7rem;
+    color:var(--muted);
+  }
+  .row-actions{
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+  }
+  .btn-ghost{
+    background:transparent;
+    border:1px solid var(--line);
+    color:var(--muted);
+    padding:6px 10px;
+    font-size:0.7rem;
+  }
+  .btn-ghost:hover{ border-color:var(--amber-dim); color:var(--amber); }
+
+  .chart-wrap{
+    grid-column:1 / -1;
+    margin-top:10px;
+    height:160px;
+  }
+  .empty{
+    color:var(--muted);
+    font-size:0.85rem;
+    padding:20px 0;
+    text-align:center;
+  }
+  .status-msg{
+    font-size:0.8rem;
+    margin-top:10px;
+    min-height:1em;
+  }
+  .status-msg.error{ color:#ff6b6b; }
+  .status-msg.ok{ color:var(--green); }
+
+  .setup-warning{
+    background:#3a2412;
+    border:1px solid var(--amber-dim);
+    color:var(--amber);
+    padding:14px 16px;
+    border-radius:var(--radius);
+    font-size:0.85rem;
+    margin-bottom:22px;
+    line-height:1.5;
+  }
+  @media (max-width:520px){
+    form{ grid-template-columns:1fr 1fr; }
+    .route{ grid-template-columns:1fr; }
+    .price-block{ text-align:left; }
+    .row-actions{ flex-direction:row; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>ODLETY</h1>
+    <div class="sub">sledovanie cien Ryanair</div>
+  </header>
+
+  <div id="setupWarning" class="setup-warning" style="display:none;">
+    Toto rozhranie ešte nie je pripojené na databázu. Otvor <code>index.html</code>
+    a doplň <code>SUPABASE_URL</code> a <code>SUPABASE_ANON_KEY</code> na začiatku
+    &lt;script&gt; sekcie — návod je v README.
+  </div>
+
+  <div class="card">
+    <h2>Pridať trasu</h2>
+    <form id="routeForm">
+      <div>
+        <label for="origin">Odkiaľ (kód letiska)</label>
+        <input id="origin" placeholder="napr. BTS" maxlength="3" required>
+      </div>
+      <div>
+        <label for="destination">Kam (kód letiska)</label>
+        <input id="destination" placeholder="napr. STN" maxlength="3" required>
+      </div>
+      <div>
+        <label for="dateFrom">Od dátumu</label>
+        <input id="dateFrom" type="date" required>
+      </div>
+      <div>
+        <label for="dateTo">Do dátumu</label>
+        <input id="dateTo" type="date" required>
+      </div>
+      <div class="full">
+        <label for="targetPrice">Cieľová cena (€) — upozorním, keď cena klesne na túto sumu alebo nižšie</label>
+        <input id="targetPrice" type="number" min="1" step="0.5" placeholder="napr. 40" required>
+      </div>
+      <button type="submit" class="btn-primary" id="submitBtn">Pridať trasu</button>
+    </form>
+    <div id="formStatus" class="status-msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Sledované trasy</h2>
+    <div id="routeList"></div>
+  </div>
+
+</div>
+
+<script>
+// ---- 1) SEM DOPLŇ SVOJE ÚDAJE ZO SUPABASE (Project Settings → API) ----
+const SUPABASE_URL = "TVOJ_SUPABASE_URL";
+const SUPABASE_ANON_KEY = "TVOJ_SUPABASE_ANON_KEY";
+// -------------------------------------------------------------------
+
+let supabase = null;
+const isConfigured = !SUPABASE_URL.startsWith("TVOJ_") && !SUPABASE_ANON_KEY.startsWith("TVOJ_");
+
+if (isConfigured) {
+  supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+} else {
+  document.getElementById("setupWarning").style.display = "block";
+}
+
+const routeList = document.getElementById("routeList");
+const form = document.getElementById("routeForm");
+const formStatus = document.getElementById("formStatus");
+const submitBtn = document.getElementById("submitBtn");
+const charts = {}; // route.id -> Chart.js instance
+
+function setStatus(msg, type){
+  formStatus.textContent = msg;
+  formStatus.className = "status-msg" + (type ? " " + type : "");
+}
+
+async function loadRoutes(){
+  if (!supabase) return;
+  const { data: routes, error } = await supabase
+    .from("routes")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error){
+    routeList.innerHTML = `<div class="empty">Chyba pri načítaní trás: ${error.message}</div>`;
+    return;
+  }
+  if (!routes || routes.length === 0){
+    routeList.innerHTML = `<div class="empty">Zatiaľ nesleduješ žiadnu trasu. Pridaj prvú vyššie.</div>`;
+    return;
+  }
+
+  routeList.innerHTML = "";
+  for (const route of routes){
+    routeList.appendChild(await buildRouteRow(route));
+  }
+}
+
+async function buildRouteRow(route){
+  const { data: history } = await supabase
+    .from("price_history")
+    .select("*")
+    .eq("route_id", route.id)
+    .order("checked_at", { ascending: true });
+
+  const latest = history && history.length ? history[history.length - 1] : null;
+
+  const row = document.createElement("div");
+  row.className = "route";
+
+  const priceClass = latest && latest.price <= route.target_price ? "under-target" : "over-target";
+  const priceLabel = latest ? `${latest.price} ${latest.currency}` : "zatiaľ bez dát";
+
+  row.innerHTML = `
+    <div>
+      <div class="route-codes">${route.origin}<span class="arrow">→</span>${route.destination}</div>
+      <div class="route-meta">${route.date_from} – ${route.date_to}</div>
+    </div>
+    <div class="price-block">
+      <div class="price ${priceClass}">${priceLabel}</div>
+      <div class="price-target">cieľ: ${route.target_price} €</div>
+    </div>
+    <div class="row-actions">
+      <button class="btn-ghost" data-action="history">história</button>
+      <button class="btn-ghost" data-action="delete">zmazať</button>
+    </div>
+  `;
+
+  row.querySelector('[data-action="delete"]').addEventListener("click", async () => {
+    if (!confirm(`Naozaj zmazať trasu ${route.origin} → ${route.destination}?`)) return;
+    const { error } = await supabase.from("routes").delete().eq("id", route.id);
+    if (error){ alert("Nepodarilo sa zmazať: " + error.message); return; }
+    loadRoutes();
+  });
+
+  row.querySelector('[data-action="history"]').addEventListener("click", () => {
+    let chartWrap = row.querySelector(".chart-wrap");
+    if (chartWrap){
+      chartWrap.remove();
+      if (charts[route.id]){ charts[route.id].destroy(); delete charts[route.id]; }
+      return;
+    }
+    chartWrap = document.createElement("div");
+    chartWrap.className = "chart-wrap";
+    const canvas = document.createElement("canvas");
+    chartWrap.appendChild(canvas);
+    row.appendChild(chartWrap);
+
+    if (!history || history.length === 0){
+      chartWrap.innerHTML = '<div class="empty">Ešte nemám žiadnu históriu cien pre túto trasu — príde po prvej kontrole.</div>';
+      return;
+    }
+
+    charts[route.id] = new Chart(canvas, {
+      type: "line",
+      data: {
+        labels: history.map(h => new Date(h.checked_at).toLocaleDateString("sk-SK", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"})),
+        datasets: [{
+          label: "Cena (€)",
+          data: history.map(h => h.price),
+          borderColor: "#f5a623",
+          backgroundColor: "rgba(245,166,35,0.15)",
+          tension: 0.25,
+          fill: true,
+          pointRadius: 3,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: "#8a93a3", font: { size: 10 } }, grid: { color: "#2c3542" } },
+          y: { ticks: { color: "#8a93a3" }, grid: { color: "#2c3542" } }
+        }
+      }
+    });
+  });
+
+  return row;
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!supabase){ setStatus("Najprv doplň Supabase údaje v index.html.", "error"); return; }
+
+  const origin = document.getElementById("origin").value.trim().toUpperCase();
+  const destination = document.getElementById("destination").value.trim().toUpperCase();
+  const dateFrom = document.getElementById("dateFrom").value;
+  const dateTo = document.getElementById("dateTo").value;
+  const targetPrice = parseFloat(document.getElementById("targetPrice").value);
+
+  if (origin.length !== 3 || destination.length !== 3){
+    setStatus("Kódy letísk musia mať presne 3 písmená (napr. BTS, STN).", "error");
+    return;
+  }
+  if (dateTo < dateFrom){
+    setStatus("Dátum 'do' musí byť po dátume 'od'.", "error");
+    return;
+  }
+
+  submitBtn.disabled = true;
+  setStatus("Pridávam...", "");
+
+  const { error } = await supabase.from("routes").insert({
+    origin, destination,
+    date_from: dateFrom, date_to: dateTo,
+    target_price: targetPrice
+  });
+
+  submitBtn.disabled = false;
+
+  if (error){
+    setStatus("Chyba: " + error.message, "error");
+    return;
+  }
+
+  setStatus("Trasa pridaná. Prvé ceny sa objavia po najbližšej kontrole (do 2 hodín).", "ok");
+  form.reset();
+  loadRoutes();
+});
+
+if (isConfigured) loadRoutes();
+</script>
+</body>
+</html>
